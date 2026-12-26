@@ -24,33 +24,97 @@ STYLE_SUFFIXES = {
 }
 
 
-def build_panel_prompt(description: str, character_descriptions: List[str], style: str) -> str:
+def _truncate_words(text: str, max_words: int = 115) -> str:
+    words = (text or "").strip().split()
+    if len(words) <= max_words:
+        return " ".join(words)
+    return " ".join(words[:max_words])
+
+
+def _resize_to_512_png(img_bytes: bytes) -> bytes:
+    """Ensure every reference image passed to flux-2-dev is a 512x512 RGB PNG."""
+    img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+    if img.size != (512, 512):
+        # Center-crop square then resize cleanly
+        w, h = img.size
+        side = min(w, h)
+        left = (w - side) // 2
+        top = (h - side) // 2
+        img = img.crop((left, top, left + side, top + side)).resize(
+            (512, 512), Image.Resampling.LANCZOS
+        )
+    out = io.BytesIO()
+    img.save(out, format="PNG")
+    return out.getvalue()
+
+
+def build_panel_prompt(
+    description: str,
+    character_descriptions: List[str],
+    style: str,
+    character_names: Optional[List[str]] = None,
+    has_reference_images: bool = False,
+) -> str:
+    """
+    Build a FLUX.2-dev prompt with character identity block FIRST (under 120 words),
+    followed by scene description and style. Avoids negative phrasing.
+    """
     style_suffix = STYLE_SUFFIXES.get(style, STYLE_SUFFIXES["graphic-novel"])
-    parts = [description.strip()]
+    scene = (description or "Dynamic comic book scene").strip()
+
+    if has_reference_images and character_names:
+        intro_parts = [
+            f"Image {idx + 1} is {name}."
+            for idx, name in enumerate(character_names[:4])
+        ]
+        # Compact identity anchor kept under 120 words total
+        char_block = _truncate_words(" ".join(intro_parts), max_words=110)
+        if len(character_names) == 1:
+            consistency = (
+                "Keep the character's face, hair, and outfit exactly the same as image 1."
+            )
+        else:
+            consistency = (
+                "Keep both characters' faces, hair, and outfits exactly matching their reference images."
+                if len(character_names) == 2
+                else "Keep all characters' faces, hair, and outfits exactly matching their reference images."
+            )
+        return f"{char_block} {scene} {consistency} Comic book art, {style} style, {style_suffix}."
+
     if character_descriptions:
-        parts.append("characters: " + "; ".join(c.strip() for c in character_descriptions if c.strip()))
-    parts.append(f"{style_suffix}, high detail, no speech bubbles, no text")
-    return ", ".join(parts)
+        char_block = _truncate_words(
+            "; ".join(c.strip() for c in character_descriptions if c.strip()),
+            max_words=115,
+        )
+        return f"{char_block}. {scene} Comic book art, {style} style, {style_suffix}."
+
+    return f"{scene} Comic book art, {style} style, {style_suffix}."
 
 
 def build_character_ref_prompt(visual_description: str, style: str) -> str:
-    style_suffix = STYLE_SUFFIXES.get(style, STYLE_SUFFIXES["graphic-novel"])
+    char_block = _truncate_words(visual_description, max_words=115)
     return (
-        f"{visual_description}, character reference turnaround sheet, front view, side view, back view, "
-        f"full body, clean white background, neutral pose, {style_suffix}"
+        f"{char_block}, front-facing portrait, neutral expression, white background, "
+        f"comic book art, {style} style, high detail, full body visible"
     )
 
 
 def build_cover_prompt(main_char_desc: str, genre: str, style: str, title: str) -> str:
     style_suffix = STYLE_SUFFIXES.get(style, STYLE_SUFFIXES["graphic-novel"])
-    char_part = f"{main_char_desc}, " if main_char_desc else ""
+    char_part = f"{_truncate_words(main_char_desc, max_words=95)}, " if main_char_desc else ""
     return (
         f"{char_part}{genre} comic book cover illustration, dramatic heroic pose, "
         f"open negative space at top for title, cinematic lighting, {style_suffix}, masterpiece"
     )
 
 
-async def _generate_cloudflare(prompt: str, width: int = 1024, height: int = 1024) -> Optional[bytes]:
+async def _generate_cloudflare(
+    prompt: str,
+    width: int = 1024,
+    height: int = 1024,
+    steps: int = 25,
+    reference_images: Optional[List[bytes]] = None,
+) -> Optional[bytes]:
     if not settings.has_cloudflare:
         return None
 
@@ -58,15 +122,34 @@ async def _generate_cloudflare(prompt: str, width: int = 1024, height: int = 102
         f"https://api.cloudflare.com/client/v4/accounts/"
         f"{settings.CF_ACCOUNT_ID}/ai/run/{settings.CF_MODEL}"
     )
-    headers = {
-        "Authorization": f"Bearer {settings.CF_API_TOKEN}",
-        "Content-Type": "application/json",
+    headers = {"Authorization": f"Bearer {settings.CF_API_TOKEN}"}
+
+    data = {
+        "prompt": prompt,
+        "steps": str(steps),
+        "width": str(width),
+        "height": str(height),
     }
-    payload = {"prompt": prompt, "steps": 4}
+
+    files: List[Tuple[str, Tuple[str, bytes, str]]] = []
+    for idx, img_bytes in enumerate((reference_images or [])[:4]):
+        try:
+            ref_png = _resize_to_512_png(img_bytes)
+            files.append((f"input_image_{idx}", (f"ref_{idx}.png", ref_png, "image/png")))
+        except Exception as exc:
+            logger.warning("Skipping invalid reference image %d: %s", idx, exc)
 
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(url, headers=headers, json=payload)
+        async with httpx.AsyncClient(timeout=120.0) as client:
+            if files:
+                resp = await client.post(url, headers=headers, data=data, files=files)
+            else:
+                # multipart/form-data even for text-only flux-2-dev requests
+                resp = await client.post(
+                    url,
+                    headers=headers,
+                    files={k: (None, v) for k, v in data.items()},
+                )
 
         if resp.status_code != 200:
             logger.warning("Cloudflare AI error %s: %s", resp.status_code, resp.text[:300])
@@ -76,11 +159,11 @@ async def _generate_cloudflare(prompt: str, width: int = 1024, height: int = 102
         if "image/" in ct:
             return resp.content
 
-        data = resp.json()
-        img_b64 = (data.get("result") or {}).get("image")
+        body = resp.json()
+        img_b64 = (body.get("result") or {}).get("image")
         if img_b64:
             return base64.b64decode(img_b64)
-        logger.warning("Cloudflare response did not contain image bytes: %s", str(data)[:200])
+        logger.warning("Cloudflare response did not contain image bytes: %s", str(body)[:200])
         return None
     except Exception as exc:
         logger.warning("Cloudflare AI exception: %s", exc)
@@ -276,16 +359,25 @@ async def generate_image(
     prompt: str,
     width: int = 1024,
     height: int = 1024,
+    steps: int = 25,
+    reference_images: Optional[List[bytes]] = None,
     prefer_ai_horde: bool = False,
     label: str = "DEMO ART",
     style: str = "graphic-novel",
 ) -> Tuple[bytes, str]:
     """
-    Generate an image using Cloudflare Workers AI -> AI Horde -> placeholder art.
+    Generate an image using Cloudflare Workers AI (flux-2-dev multipart/form-data)
+    -> AI Horde -> placeholder art.
     Returns (png_bytes, provider_name).
     """
     if not prefer_ai_horde and settings.has_cloudflare:
-        img = await _generate_cloudflare(prompt, width=width, height=height)
+        img = await _generate_cloudflare(
+            prompt,
+            width=width,
+            height=height,
+            steps=steps,
+            reference_images=reference_images,
+        )
         if img:
             return img, "cloudflare"
 

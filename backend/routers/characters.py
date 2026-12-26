@@ -44,8 +44,9 @@ async def generate_character_reference(character_id: str, db: AsyncSession = Dep
     prompt = image_gen.build_character_ref_prompt(char.description or char.name, style or "graphic-novel")
     img_bytes, provider = await image_gen.generate_image(
         prompt,
-        width=1024,
-        height=1024,
+        width=512,
+        height=512,
+        steps=25,
         label=f"REF: {char.name.upper()}",
         style=style or "graphic-novel",
     )

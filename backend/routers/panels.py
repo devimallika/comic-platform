@@ -21,6 +21,11 @@ async def generate_all_panels(project_id: str, db: AsyncSession = Depends(get_db
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
+    # Ensure every character has a 512x512 reference portrait before generating panels
+    for character in project.characters:
+        if not character.reference_image_url:
+            await generation.generate_character_reference_asset(db, project, character)
+
     chars_by_id = {c.id: c for c in project.characters}
     generated = []
     for ch in project.chapters:
@@ -46,6 +51,11 @@ async def regenerate_panel(panel_id: str, db: AsyncSession = Depends(get_db)):
     chapter = ch_res.scalar_one()
     proj_res = await db.execute(select(Project).where(Project.id == chapter.project_id))
     project = proj_res.scalar_one()
+
+    # Ensure every character has a 512x512 reference portrait before generating panels
+    for character in project.characters:
+        if not character.reference_image_url:
+            await generation.generate_character_reference_asset(db, project, character)
 
     chars_by_id = {c.id: c for c in project.characters}
     await generation.generate_single_panel_asset(db, project, panel, chars_by_id)

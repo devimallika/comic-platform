@@ -8,8 +8,8 @@ from typing import Any, AsyncGenerator, Dict, List
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import database
 from config import settings
-from database import AsyncSessionLocal
 from models import Chapter, Character, Cover, Page, Panel, Project
 from services import compositor, image_gen, llm, storage, usage
 
@@ -158,25 +158,70 @@ async def persist_story_to_db(
     await db.commit()
 
 
+async def generate_character_reference_asset(
+    db: AsyncSession,
+    project: Project,
+    character: Character,
+) -> tuple[str, str]:
+    """Generate a 512x512 front-facing hero portrait reference sheet for a character."""
+    style = project.style or "graphic-novel"
+    prompt = image_gen.build_character_ref_prompt(
+        character.description or character.name, style
+    )
+    img_bytes, provider = await image_gen.generate_image(
+        prompt,
+        width=512,
+        height=512,
+        steps=25,
+        label=f"REF: {character.name.upper()}",
+        style=style,
+    )
+    if provider in ("cloudflare", "ai_horde"):
+        await usage.increment_usage(db, provider)
+
+    url = await storage.upload_bytes(
+        img_bytes,
+        f"projects/{project.id}/characters/{character.id}_ref.png",
+        "image/png",
+    )
+    character.reference_image_url = url
+    await db.commit()
+    return url, provider
+
+
 async def generate_single_panel_asset(
     db: AsyncSession,
     project: Project,
     panel: Panel,
     characters_by_id: Dict[str, Character],
 ) -> tuple[str, str]:
-    """Generate raw art + composited bubble preview for a single panel."""
+    """Generate raw art + composited bubble preview for a single panel with character refs."""
     panel.status = "generating"
     await db.commit()
 
-    present_descs = [
-        characters_by_id[cid].description or ""
+    present_chars = [
+        characters_by_id[cid]
         for cid in (panel.character_ids or [])
-        if cid in characters_by_id and characters_by_id[cid].description
-    ]
+        if cid in characters_by_id
+    ][:4]
+
+    # Collect reference images (up to 4) for all characters present in this panel
+    ref_images: List[bytes] = []
+    ref_names: List[str] = []
+    for ch in present_chars:
+        if ch.reference_image_url:
+            raw_ref = await storage.download_bytes(ch.reference_image_url)
+            if raw_ref:
+                ref_images.append(raw_ref)
+                ref_names.append(ch.name)
+
+    present_descs = [c.description or "" for c in present_chars if c.description]
     prompt = image_gen.build_panel_prompt(
         panel.description or "Comic book action scene",
         present_descs,
         panel.style or project.style or "graphic-novel",
+        character_names=ref_names if ref_images else [c.name for c in present_chars],
+        has_reference_images=bool(ref_images),
     )
 
     cf_used = await usage.get_daily_usage(db, "cloudflare")
@@ -186,6 +231,8 @@ async def generate_single_panel_asset(
         prompt,
         width=1024,
         height=1024,
+        steps=25,
+        reference_images=ref_images or None,
         prefer_ai_horde=prefer_horde,
         label=f"PANEL {panel.panel_number}",
         style=panel.style or project.style or "graphic-novel",
@@ -275,7 +322,7 @@ async def generate_cover_asset(db: AsyncSession, project: Project) -> Cover:
 
 async def run_full_generation_pipeline(project_id: str) -> None:
     """Full pipeline: Story -> Characters -> Panels -> Cover."""
-    async with AsyncSessionLocal() as db:
+    async with database.AsyncSessionLocal() as db:
         try:
             res = await db.execute(select(Project).where(Project.id == project_id))
             project = res.scalar_one_or_none()
@@ -301,11 +348,33 @@ async def run_full_generation_pipeline(project_id: str) -> None:
             await emit_event(
                 project_id,
                 "story_done",
-                {"stage": "characters", "provider": llm_provider, "progress": 25},
+                {"stage": "characters", "provider": llm_provider, "progress": 20},
             )
-            await emit_event(project_id, "characters_done", {"stage": "panels", "progress": 35})
 
-            # Stage 2: Panels
+            # Stage 2: Generate 512x512 Character Reference Sheets BEFORE panels
+            res = await db.execute(select(Project).where(Project.id == project_id))
+            project = res.scalar_one()
+            char_list = list(project.characters)
+            total_chars = max(len(char_list), 1)
+            for c_idx, character in enumerate(char_list, start=1):
+                try:
+                    await generate_character_reference_asset(db, project, character)
+                    await emit_event(
+                        project_id,
+                        "character_ref_done",
+                        {
+                            "stage": "characters",
+                            "character_id": character.id,
+                            "character_name": character.name,
+                            "progress": 20 + int((c_idx / total_chars) * 20),
+                        },
+                    )
+                except Exception as exc:
+                    logger.warning("Reference sheet failed for %s: %s", character.name, exc)
+
+            await emit_event(project_id, "characters_done", {"stage": "panels", "progress": 40})
+
+            # Stage 3: Panels (passing character reference images as input_image_0..3)
             res = await db.execute(select(Project).where(Project.id == project_id))
             project = res.scalar_one()
             chars_by_id = {c.id: c for c in project.characters}
@@ -345,7 +414,7 @@ async def run_full_generation_pipeline(project_id: str) -> None:
             await emit_event(project_id, "complete", {"stage": "complete", "progress": 100})
         except Exception as exc:
             logger.exception("Pipeline failed for %s: %s", project_id, exc)
-            async with AsyncSessionLocal() as err_db:
+            async with database.AsyncSessionLocal() as err_db:
                 res = await err_db.execute(select(Project).where(Project.id == project_id))
                 proj = res.scalar_one_or_none()
                 if proj:

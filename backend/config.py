@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # Image Generation Providers
     CF_ACCOUNT_ID: str = ""
     CF_API_TOKEN: str = ""
-    CF_MODEL: str = "@cf/black-forest-labs/flux-1-schnell"
+    CF_MODEL: str = "@cf/black-forest-labs/flux-2-dev"
     CF_DAILY_IMAGE_LIMIT: int = 220
     AI_HORDE_API_KEY: str = "0000000000"
     AI_HORDE_TIMEOUT_SECONDS: int = 120
