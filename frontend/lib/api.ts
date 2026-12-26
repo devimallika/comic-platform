@@ -1,3 +1,4 @@
+import { supabase } from "./supabase";
 import type {
   BubblePosition,
   Character,
@@ -11,11 +12,24 @@ import type {
 export const API_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000";
 
+async function getAuthHeader(): Promise<Record<string, string>> {
+  if (!supabase) return {};
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const authHeader = await getAuthHeader();
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...authHeader,
       ...(init?.headers || {}),
     },
     cache: "no-store",
@@ -140,4 +154,41 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ format }),
     }),
+
+  // Voice transcription (Groq Whisper fallback)
+  transcribeVoice: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ text: string }>("/voice/transcribe", {
+      method: "POST",
+      body: form,
+    });
+  },
+
+  // 5-Step Wizard endpoints
+  runStepStory: (projectId: string, regenerate = false) =>
+    request<{ status: string; provider?: string; data: Record<string, unknown> }>(
+      `/projects/${projectId}/steps/story${regenerate ? "/regenerate" : ""}`,
+      { method: "POST" }
+    ),
+  runStepCharacters: (projectId: string, regenerate = false) =>
+    request<{ status: string; data: { characters: Character[] } }>(
+      `/projects/${projectId}/steps/characters${regenerate ? "/regenerate" : ""}`,
+      { method: "POST" }
+    ),
+  runStepPanels: (projectId: string) =>
+    request<{ status: string; data: { panels: Array<Record<string, unknown>> } }>(
+      `/projects/${projectId}/steps/panels`,
+      { method: "POST" }
+    ),
+  runStepLayout: (projectId: string, layout: string) =>
+    request<{ status: string; data: { pages: Page[] } }>(
+      `/projects/${projectId}/steps/layout`,
+      { method: "POST", body: JSON.stringify({ layout }) }
+    ),
+  runStepCover: (projectId: string, regenerate = false) =>
+    request<{ status: string; data: Cover & { cover_url?: string } }>(
+      `/projects/${projectId}/steps/cover${regenerate ? "/regenerate" : ""}`,
+      { method: "POST" }
+    ),
 };

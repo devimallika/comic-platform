@@ -19,6 +19,7 @@ export function ProjectTabs({ projectId }: { projectId: string }) {
 
   const tabs = [
     { href: base, label: "Overview", icon: LayoutGrid, exact: true },
+    { href: `${base}/wizard`, label: "Wizard", icon: Sparkles },
     { href: `${base}/story`, label: "Story", icon: BookOpen },
     { href: `${base}/characters`, label: "Characters", icon: Users },
     { href: `${base}/panels`, label: "Panels", icon: ImageIcon },

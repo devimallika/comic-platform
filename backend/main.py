@@ -10,7 +10,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import settings
 from database import get_db, init_db
-from routers import auth, characters, cover, export, pages, panels, projects, story
+from routers import (
+    auth,
+    characters,
+    cover,
+    export,
+    pages,
+    panels,
+    projects,
+    steps,
+    story,
+    voice,
+)
 from services import usage
 
 
@@ -47,6 +58,8 @@ app.include_router(panels.router)
 app.include_router(pages.router)
 app.include_router(cover.router)
 app.include_router(export.router)
+app.include_router(steps.router)
+app.include_router(voice.router)
 
 
 @app.get("/", tags=["health"])

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { RefreshCw, Sparkles, MessageSquare, Type, Zap } from "lucide-react";
+import { VoiceInput } from "@/components/VoiceInput";
 import type { ProjectDetail } from "@/lib/types";
 
 interface StoryEditorProps {
@@ -59,13 +60,14 @@ export function StoryEditor({
           </button>
         </div>
 
-        <form onSubmit={handleRevise} className="mt-5 flex flex-col gap-2 sm:flex-row">
+        <form onSubmit={handleRevise} className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-start">
           <input
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
             placeholder="Want a twist? e.g. 'Make the ending more dramatic and add a robot sidekick'"
             className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:border-pop-yellow focus:outline-none"
           />
+          <VoiceInput onTranscript={(text) => setFeedback(text)} compact />
           <button
             type="submit"
             disabled={busy || !feedback.trim()}

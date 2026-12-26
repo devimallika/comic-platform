@@ -283,6 +283,11 @@ async def generate_cover_asset(db: AsyncSession, project: Project) -> Cover:
     chars = char_res.scalars().all()
     main_char = next((c for c in chars if c.role == "protagonist"), chars[0] if chars else None)
     main_desc = main_char.description if main_char else ""
+    ref_images = []
+    if main_char and main_char.reference_image_url:
+        raw_ref = await storage.download_bytes(main_char.reference_image_url)
+        if raw_ref:
+            ref_images.append(raw_ref)
 
     prompt = image_gen.build_cover_prompt(
         main_desc or "",
@@ -290,10 +295,14 @@ async def generate_cover_asset(db: AsyncSession, project: Project) -> Cover:
         project.style or "graphic-novel",
         cover.title or project.title,
     )
+    cf_used = await usage.get_daily_usage(db, "cloudflare")
     img_bytes, provider = await image_gen.generate_image(
         prompt,
         width=1024,
-        height=1024,
+        height=1536,
+        steps=25,
+        reference_images=ref_images or None,
+        prefer_ai_horde=cf_used >= settings.CF_DAILY_IMAGE_LIMIT,
         label="COVER ART",
         style=project.style or "graphic-novel",
     )

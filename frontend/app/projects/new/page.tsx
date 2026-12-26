@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sparkles, Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { VoiceInput } from "@/components/VoiceInput";
 
 const GENRES = [
   { id: "adventure", label: "Adventure" },
@@ -42,9 +43,10 @@ export default function NewProjectPage() {
         style,
       });
       if (autoGenerate) {
-        await api.generateProject(project.id);
+        router.push(`/projects/${project.id}/wizard`);
+      } else {
+        router.push(`/projects/${project.id}`);
       }
-      router.push(`/projects/${project.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create project");
       setSubmitting(false);
@@ -72,9 +74,15 @@ export default function NewProjectPage() {
         </div>
 
         <div>
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
-            Story Idea *
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
+              Story Idea *
+            </label>
+            <VoiceInput
+              onTranscript={(text) => setStoryPrompt(text)}
+              allowUpload
+            />
+          </div>
           <textarea
             rows={4}
             required
@@ -137,7 +145,7 @@ export default function NewProjectPage() {
             onChange={(e) => setAutoGenerate(e.target.checked)}
             className="h-4 w-4 accent-yellow-400"
           />
-          Immediately run the full AI pipeline (Story → Characters → Panels → Cover)
+          Open the 5-Step Creation Wizard (Story → Characters → Panels → Layout → Cover)
         </label>
 
         {error && (

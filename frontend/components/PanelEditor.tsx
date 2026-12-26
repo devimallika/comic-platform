@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { RefreshCw, Save, X, Plus, Trash2, Move } from "lucide-react";
+import { VoiceInput } from "@/components/VoiceInput";
 import type { BubblePosition, Panel } from "@/lib/types";
 
 interface PanelEditorProps {
@@ -206,9 +207,12 @@ export function PanelEditor({
             </div>
 
             <div>
-              <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Dialogue (Speech Bubble)
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  Dialogue (Speech Bubble)
+                </label>
+                <VoiceInput onTranscript={(text) => setDialogue(text)} compact />
+              </div>
               <textarea
                 rows={2}
                 value={dialogue}
