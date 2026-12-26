@@ -17,10 +17,30 @@ from config import settings
 
 logger = logging.getLogger(__name__)
 
+STYLE_BLOCK = (
+    "Flat vector cartoon illustration, thick uniform black outlines, "
+    "simple geometric character shapes, oversized expressive eyes, "
+    "bright limited color palette (maximum 4-5 colors per scene), "
+    "flat solid color fills with NO gradients and NO realistic shading, "
+    "matte clean finish, clean plain solid-color background, "
+    "slightly exaggerated proportions (bigger head, smaller body), "
+    "friendly and approachable character design, "
+    "modern editorial cartoon style, high quality, crisp lines"
+)
+
+CHARACTER_REF_STYLE_BLOCK = (
+    "front-facing full body portrait, neutral friendly expression, arms slightly apart, "
+    "flat vector cartoon illustration, thick uniform black outlines, "
+    "simple geometric shapes, oversized expressive eyes, "
+    "bright limited color palette, flat solid color fills, "
+    "no gradients, matte clean finish, plain white background, "
+    "slightly exaggerated proportions, modern editorial cartoon style"
+)
+
 STYLE_SUFFIXES = {
-    "cartoon": "cartoon comic book art, bold clean outlines, expressive characters, vibrant flat colors, cel shading",
-    "anime": "anime manga comic panel art, crisp linework, dramatic lighting, cel shaded, vibrant colors",
-    "graphic-novel": "graphic novel comic book illustration, cinematic composition, inked linework, dramatic shadows, rich color palette",
+    "cartoon": STYLE_BLOCK,
+    "anime": STYLE_BLOCK,
+    "graphic-novel": STYLE_BLOCK,
 }
 
 
@@ -56,10 +76,9 @@ def build_panel_prompt(
     has_reference_images: bool = False,
 ) -> str:
     """
-    Build a FLUX.2-dev prompt with character identity block FIRST (under 120 words),
-    followed by scene description and style. Avoids negative phrasing.
+    Build a FLUX.2-dev prompt structured as:
+    [CHARACTER DESCRIPTIONS] + [SCENE/ACTION] + [STYLE BLOCK]
     """
-    style_suffix = STYLE_SUFFIXES.get(style, STYLE_SUFFIXES["graphic-novel"])
     scene = (description or "Dynamic comic book scene").strip()
 
     if has_reference_images and character_names:
@@ -67,8 +86,15 @@ def build_panel_prompt(
             f"Image {idx + 1} is {name}."
             for idx, name in enumerate(character_names[:4])
         ]
-        # Compact identity anchor kept under 120 words total
-        char_block = _truncate_words(" ".join(intro_parts), max_words=110)
+        if character_descriptions:
+            desc_joined = _truncate_words(
+                " ".join(c.strip() for c in character_descriptions[:4] if c.strip()),
+                max_words=100,
+            )
+            char_block = f"{' '.join(intro_parts)} {desc_joined}"
+        else:
+            char_block = " ".join(intro_parts)
+
         if len(character_names) == 1:
             consistency = (
                 "Keep the character's face, hair, and outfit exactly the same as image 1."
@@ -79,32 +105,28 @@ def build_panel_prompt(
                 if len(character_names) == 2
                 else "Keep all characters' faces, hair, and outfits exactly matching their reference images."
             )
-        return f"{char_block} {scene} {consistency} Comic book art, {style} style, {style_suffix}."
+        return f"{char_block} {scene} {consistency} {STYLE_BLOCK}"
 
     if character_descriptions:
         char_block = _truncate_words(
-            "; ".join(c.strip() for c in character_descriptions if c.strip()),
+            " ".join(c.strip() for c in character_descriptions if c.strip()),
             max_words=115,
         )
-        return f"{char_block}. {scene} Comic book art, {style} style, {style_suffix}."
+        return f"{char_block} {scene} {STYLE_BLOCK}"
 
-    return f"{scene} Comic book art, {style} style, {style_suffix}."
+    return f"{scene} {STYLE_BLOCK}"
 
 
 def build_character_ref_prompt(visual_description: str, style: str) -> str:
     char_block = _truncate_words(visual_description, max_words=115)
-    return (
-        f"{char_block}, front-facing portrait, neutral expression, white background, "
-        f"comic book art, {style} style, high detail, full body visible"
-    )
+    return f"{char_block}, {CHARACTER_REF_STYLE_BLOCK}"
 
 
 def build_cover_prompt(main_char_desc: str, genre: str, style: str, title: str) -> str:
-    style_suffix = STYLE_SUFFIXES.get(style, STYLE_SUFFIXES["graphic-novel"])
-    char_part = f"{_truncate_words(main_char_desc, max_words=95)}, " if main_char_desc else ""
+    char_part = f"{_truncate_words(main_char_desc, max_words=95)}. " if main_char_desc else ""
     return (
         f"{char_part}{genre} comic book cover illustration, dramatic heroic pose, "
-        f"open negative space at top for title, cinematic lighting, {style_suffix}, masterpiece"
+        f"open negative space at top for title. {STYLE_BLOCK}"
     )
 
 
