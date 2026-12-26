@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/node_modules/
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Environment
+.env
+.env.local
+.env.*.local
+frontend/.env.local
+backend/.env
+
+# Local databases & generated assets
+*.db
+*.sqlite
+*.sqlite3
+backend/local_storage/
+backend/exports/
+local_storage/
+exports/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.tsbuildinfo
+next-env.d.ts

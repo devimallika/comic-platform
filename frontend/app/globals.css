@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: #090d16;
+  color: #f8fafc;
+  background-image: radial-gradient(rgba(250, 204, 21, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+@layer components {
+  .comic-card {
+    @apply rounded-xl border-2 border-slate-700/80 bg-slate-900/90 shadow-lg backdrop-blur;
+  }
+
+  .comic-btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border-2 border-ink px-4 py-2 font-semibold transition active:translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .comic-btn-primary {
+    @apply comic-btn bg-pop-yellow text-ink shadow-comic hover:bg-yellow-300;
+  }
+
+  .comic-btn-secondary {
+    @apply comic-btn border-slate-600 bg-slate-800 text-slate-100 hover:border-slate-400 hover:bg-slate-700;
+  }
+}
