@@ -37,7 +37,7 @@ class Settings(BaseSettings):
 
     # LLM Providers
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GROQ_API_KEY: str = ""
     GROQ_MODEL: str = "openai/gpt-oss-120b"
 
@@ -86,8 +86,17 @@ class Settings(BaseSettings):
         return path
 
     @property
+    def async_database_url(self) -> str:
+        url = self.DATABASE_URL.strip()
+        if url.startswith("postgresql://"):
+            url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        elif url.startswith("postgres://"):
+            url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+        return url
+
+    @property
     def is_sqlite(self) -> bool:
-        return self.DATABASE_URL.startswith("sqlite")
+        return self.async_database_url.startswith("sqlite")
 
 
 @lru_cache

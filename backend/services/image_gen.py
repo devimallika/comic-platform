@@ -62,7 +62,7 @@ async def _generate_cloudflare(prompt: str, width: int = 1024, height: int = 102
         "Authorization": f"Bearer {settings.CF_API_TOKEN}",
         "Content-Type": "application/json",
     }
-    payload = {"prompt": prompt, "num_steps": 6}
+    payload = {"prompt": prompt, "steps": 4}
 
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
